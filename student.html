@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>英語ペアワーク 音声提出</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --accent:#2563eb;
+    --accent-dark:#1d4ed8;
+    --rec:#dc2626;
+    --bg:#f7f8fa;
+    --card:#ffffff;
+    --text:#1f2430;
+    --muted:#6b7280;
+    --border:#e2e5ea;
+    --ok:#16a34a;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    display:flex;
+    justify-content:center;
+    padding:0 0 40px;
+  }
+  .wrap{width:100%;max-width:480px;padding:20px 16px;}
+  h1{font-size:1.25rem;text-align:center;margin:8px 0 20px;font-weight:700;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px;}
+  label{display:block;font-size:0.85rem;color:var(--muted);margin-bottom:6px;font-weight:600;}
+  select,input[type=file]{
+    width:100%;padding:12px;border-radius:10px;border:1px solid var(--border);
+    font-size:1rem;background:#fff;margin-bottom:14px;
+  }
+  .members{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px;}
+  .member-chip{
+    padding:9px 14px;border-radius:999px;border:1px solid var(--border);
+    background:#fff;font-size:0.9rem;cursor:pointer;user-select:none;
+  }
+  .member-chip.selected{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .rec-area{text-align:center;padding:10px 0 4px;}
+  .rec-btn{
+    width:96px;height:96px;border-radius:50%;border:none;
+    background:var(--rec);color:#fff;font-size:0.95rem;font-weight:700;
+    box-shadow:0 4px 14px rgba(220,38,38,.35);
+  }
+  .rec-btn.recording{animation:pulse 1.2s infinite;}
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(220,38,38,.45);}
+    70%{box-shadow:0 0 0 18px rgba(220,38,38,0);}
+    100%{box-shadow:0 0 0 0 rgba(220,38,38,0);}
+  }
+  .timer{font-size:1.6rem;font-weight:700;margin:12px 0 2px;font-variant-numeric:tabular-nums;}
+  .status{font-size:0.85rem;color:var(--muted);min-height:20px;}
+  audio{width:100%;margin-top:10px;}
+  .retake{background:none;border:1px solid var(--border);color:var(--text);
+    padding:9px 16px;border-radius:10px;font-size:0.9rem;margin-top:10px;}
+  .submit-btn{
+    width:100%;padding:15px;border:none;border-radius:12px;background:var(--accent);
+    color:#fff;font-size:1.05rem;font-weight:700;margin-top:6px;
+  }
+  .submit-btn:disabled{background:#c9ceda;}
+  .fallback{margin-top:16px;border-top:1px dashed var(--border);padding-top:14px;}
+  .fallback summary{font-size:0.85rem;color:var(--muted);cursor:pointer;}
+  .done{text-align:center;padding:40px 10px;}
+  .done .check{font-size:3rem;color:var(--ok);}
+  .done h2{margin:10px 0 4px;}
+  .done p{color:var(--muted);margin:2px 0;}
+  .error{color:var(--rec);font-size:0.85rem;margin-top:8px;}
+  .hint{font-size:0.75rem;color:var(--muted);margin-top:-8px;margin-bottom:14px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>英語ペアワーク 音声提出</h1>
+
+  <div id="formView">
+    <div class="card">
+      <label>クラス</label>
+      <select id="classSelect"><option value="">選択してください</option></select>
+
+      <label>あなたの出席番号</label>
+      <select id="myNumberSelect"><option value="">選択してください</option></select>
+
+      <label>一緒にやったメンバー（自分以外）</label>
+      <div class="members" id="memberChips"></div>
+      <div class="hint">2〜3人グループの場合、自分以外の1〜2人をタップしてください</div>
+
+      <label>課題番号</label>
+      <select id="assignmentSelect"><option value="">選択してください</option></select>
+    </div>
+
+    <div class="card rec-area">
+      <button id="recBtn" class="rec-btn">録音開始</button>
+      <div class="timer" id="timer">00:00</div>
+      <div class="status" id="status">準備ができたら録音を開始してください</div>
+      <audio id="player" controls style="display:none;"></audio>
+      <div>
+        <button id="retakeBtn" class="retake" style="display:none;">撮り直す</button>
+      </div>
+
+      <details class="fallback">
+        <summary>録音がうまくいかない場合：音声ファイルを選択して提出</summary>
+        <input type="file" id="fileInput" accept="audio/*">
+      </details>
+    </div>
+
+    <button id="submitBtn" class="submit-btn" disabled>提出する</button>
+    <div class="error" id="errorMsg"></div>
+  </div>
+
+  <div id="doneView" style="display:none;" class="done">
+    <div class="check">✓</div>
+    <h2>提出しました</h2>
+    <p id="doneAssignment"></p>
+    <p id="doneWho"></p>
+    <p id="doneTime"></p>
+  </div>
+</div>
+
+<script>
+// ====== ここを自分のSupabaseプロジェクトの値に置き換えてください ======
+const SUPABASE_URL = "https://mborktupvyztxcrvmwfv.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_GIZR6cfaNWgLm2fjP48X5g_0v1k9Frp";
+// ======================================================================
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let studentsData = [];   // {class, number}
+let assignmentsData = []; // {id, code, label}
+let selectedMembers = new Set();
+let mediaRecorder, chunks = [], recordedBlob = null, recordedMime = "";
+let timerInterval, seconds = 0;
+
+const classSelect = document.getElementById('classSelect');
+const myNumberSelect = document.getElementById('myNumberSelect');
+const memberChips = document.getElementById('memberChips');
+const assignmentSelect = document.getElementById('assignmentSelect');
+const recBtn = document.getElementById('recBtn');
+const timerEl = document.getElementById('timer');
+const statusEl = document.getElementById('status');
+const player = document.getElementById('player');
+const retakeBtn = document.getElementById('retakeBtn');
+const submitBtn = document.getElementById('submitBtn');
+const fileInput = document.getElementById('fileInput');
+const errorMsg = document.getElementById('errorMsg');
+
+async function init(){
+  const { data: students, error: e1 } = await sb.from('students').select('class,number').order('class').order('number');
+  const { data: assignments, error: e2 } = await sb.from('assignments').select('id,code,label').order('code');
+  if(e1 || e2){ errorMsg.textContent = "名簿の読み込みに失敗しました。通信環境を確認してください。"; return; }
+  studentsData = students;
+  assignmentsData = assignments;
+
+  const classes = [...new Set(students.map(s=>s.class))];
+  classes.forEach(c=>{
+    const o = document.createElement('option'); o.value=c; o.textContent=c;
+    classSelect.appendChild(o);
+  });
+  assignments.forEach(a=>{
+    const o = document.createElement('option'); o.value=a.id; o.textContent = a.code + (a.label? " - "+a.label : "");
+    assignmentSelect.appendChild(o);
+  });
+}
+init();
+
+classSelect.addEventListener('change', ()=>{
+  myNumberSelect.innerHTML = '<option value="">選択してください</option>';
+  memberChips.innerHTML = '';
+  selectedMembers.clear();
+  const nums = studentsData.filter(s=>s.class===classSelect.value).map(s=>s.number);
+  nums.forEach(n=>{
+    const o = document.createElement('option'); o.value=n; o.textContent = n + "番";
+    myNumberSelect.appendChild(o);
+  });
+});
+
+function renderMemberChips(){
+  memberChips.innerHTML = '';
+  if(!classSelect.value || !myNumberSelect.value) return;
+  const nums = studentsData.filter(s=>s.class===classSelect.value).map(s=>s.number)
+    .filter(n=>String(n)!==myNumberSelect.value);
+  nums.forEach(n=>{
+    const chip = document.createElement('div');
+    chip.className = 'member-chip';
+    chip.textContent = n + "番";
+    chip.addEventListener('click', ()=>{
+      if(selectedMembers.has(n)){
+        selectedMembers.delete(n); chip.classList.remove('selected');
+      } else {
+        if(selectedMembers.size>=2){ return; } // 自分含め最大3人
+        selectedMembers.add(n); chip.classList.add('selected');
+      }
+      checkFormValid();
+    });
+    memberChips.appendChild(chip);
+  });
+}
+myNumberSelect.addEventListener('change', ()=>{ selectedMembers.clear(); renderMemberChips(); checkFormValid(); });
+assignmentSelect.addEventListener('change', checkFormValid);
+
+function pickMimeType(){
+  const candidates = ['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg'];
+  for(const c of candidates){
+    if(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c)) return c;
+  }
+  return '';
+}
+
+recBtn.addEventListener('click', async ()=>{
+  if(recBtn.classList.contains('recording')){
+    mediaRecorder.stop();
+    return;
+  }
+  errorMsg.textContent = "";
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const mimeType = pickMimeType();
+    mediaRecorder = mimeType ? new MediaRecorder(stream, {mimeType}) : new MediaRecorder(stream);
+    recordedMime = mediaRecorder.mimeType || mimeType || 'audio/webm';
+    chunks = [];
+    mediaRecorder.ondataavailable = e => { if(e.data.size>0) chunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+      recordedBlob = new Blob(chunks, {type: recordedMime});
+      player.src = URL.createObjectURL(recordedBlob);
+      player.style.display = 'block';
+      retakeBtn.style.display = 'inline-block';
+      recBtn.style.display = 'none';
+      statusEl.textContent = "録音が完了しました。再生して確認してください";
+      clearInterval(timerInterval);
+      stream.getTracks().forEach(t=>t.stop());
+      checkFormValid();
+    };
+    mediaRecorder.start();
+    recBtn.classList.add('recording');
+    recBtn.textContent = '停止';
+    statusEl.textContent = '録音中…';
+    seconds = 0; timerEl.textContent = '00:00';
+    timerInterval = setInterval(()=>{
+      seconds++;
+      const m = String(Math.floor(seconds/60)).padStart(2,'0');
+      const s = String(seconds%60).padStart(2,'0');
+      timerEl.textContent = `${m}:${s}`;
+    },1000);
+  }catch(err){
+    errorMsg.textContent = "マイクを使用できませんでした。下の「音声ファイルを選択」からも提出できます。";
+  }
+});
+
+retakeBtn.addEventListener('click', ()=>{
+  recordedBlob = null;
+  player.style.display = 'none';
+  retakeBtn.style.display = 'none';
+  recBtn.style.display = 'inline-block';
+  recBtn.classList.remove('recording');
+  recBtn.textContent = '録音開始';
+  statusEl.textContent = '準備ができたら録音を開始してください';
+  timerEl.textContent = '00:00';
+  checkFormValid();
+});
+
+fileInput.addEventListener('change', ()=>{
+  if(fileInput.files[0]){
+    recordedBlob = fileInput.files[0];
+    recordedMime = recordedBlob.type || 'audio/mp4';
+    player.src = URL.createObjectURL(recordedBlob);
+    player.style.display = 'block';
+    statusEl.textContent = 'ファイルを選択しました';
+    checkFormValid();
+  }
+});
+
+function checkFormValid(){
+  const ok = classSelect.value && myNumberSelect.value && assignmentSelect.value && recordedBlob;
+  submitBtn.disabled = !ok;
+}
+
+submitBtn.addEventListener('click', async ()=>{
+  submitBtn.disabled = true;
+  submitBtn.textContent = '提出中…';
+  errorMsg.textContent = '';
+  try{
+    const cls = classSelect.value;
+    const myNum = myNumberSelect.value;
+    const assignmentId = assignmentSelect.value;
+    const assignmentCode = assignmentsData.find(a=>a.id===assignmentId)?.code || 'submission';
+    const ext = (recordedMime.includes('mp4')) ? 'm4a' : (recordedMime.includes('webm') ? 'webm' : (recordedMime.includes('ogg') ? 'ogg' : 'audio'));
+    const path = `${cls}/${assignmentCode}/${crypto.randomUUID()}.${ext}`;
+
+    const { error: uploadError } = await sb.storage.from('recordings').upload(path, recordedBlob, {
+      contentType: recordedMime, upsert:false
+    });
+    if(uploadError) throw uploadError;
+
+    const submissionId = crypto.randomUUID();
+    const { error: subError } = await sb.from('submissions').insert({
+      id: submissionId,
+      class: cls,
+      submitter_number: Number(myNum),
+      assignment_id: assignmentId,
+      audio_path: path,
+      audio_mime: recordedMime
+    });
+    if(subError) throw subError;
+
+    const memberRows = [...selectedMembers].map(n => ({submission_id: submissionId, member_number: n}));
+    if(memberRows.length>0){
+      const { error: memError } = await sb.from('submission_members').insert(memberRows);
+      if(memError) throw memError;
+    }
+
+    document.getElementById('formView').style.display = 'none';
+    document.getElementById('doneView').style.display = 'block';
+    document.getElementById('doneAssignment').textContent = "課題：" + assignmentCode;
+    const who = [myNum, ...selectedMembers].sort((a,b)=>a-b).map(n=>n+"番").join(' / ');
+    document.getElementById('doneWho').textContent = cls + "  " + who;
+    document.getElementById('doneTime').textContent = new Date().toLocaleString('ja-JP');
+
+  }catch(err){
+    console.error(err);
+    errorMsg.textContent = "提出に失敗しました。通信環境を確認してもう一度お試しください。";
+    submitBtn.disabled = false;
+    submitBtn.textContent = '提出する';
+  }
+});
+</script>
+</body>
+</html>
